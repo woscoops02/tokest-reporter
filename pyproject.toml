@@ -1,0 +1,10 @@
+[project]
+name = "tokest-reporter"
+version = "0.1.0"
+description = "Token count estimation across a documentation tree"
+authors = [{ name = "woscoops02" }]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+tokest = "tokest:main"
