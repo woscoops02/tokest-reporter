@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,6 +99,34 @@ def build_report(targets: list[str], model: str) -> Report:
     return Report(model, estimates)
 
 
+def store(report: Report, db_path: Path) -> None:
+    """Persist one run and its per-file totals in SQLite."""
+    conn = sqlite3.connect(db_path)
+    with conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS runs ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "model TEXT NOT NULL, "
+            "total_tokens INTEGER NOT NULL)"
+        )
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS file_totals ("
+            "run_id INTEGER NOT NULL, "
+            "path TEXT NOT NULL, "
+            "tokens INTEGER NOT NULL)"
+        )
+        cursor = conn.execute(
+            "INSERT INTO runs (model, total_tokens) VALUES (?, ?)",
+            (report.model, report.total_tokens),
+        )
+        run_id = cursor.lastrowid
+        conn.executemany(
+            "INSERT INTO file_totals (run_id, path, tokens) VALUES (?, ?, ?)",
+            [(run_id, item.path, item.tokens) for item in report.files],
+        )
+    conn.close()
+
+
 def render(report: Report, top: int = 0) -> str:
     """Render a plain-text report with an optional per-file limit."""
     lines = [
@@ -122,6 +151,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--model", default="heuristic-v1", choices=available())
     parser.add_argument("--top", type=int, default=0, help="show only the N largest files")
     parser.add_argument("--json", action="store_true", dest="as_json")
+    parser.add_argument("--db", type=Path, default=None, help="SQLite file for run history")
     return parser.parse_args(argv)
 
 
@@ -131,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
         print("--top must be zero or positive", file=sys.stderr)
         return 2
     report = build_report(args.paths, args.model)
+    if args.db is not None:
+        store(report, args.db)
     if args.as_json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
